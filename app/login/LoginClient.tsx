@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent, type InputHTMLAttributes } from "react";
 
@@ -13,6 +14,7 @@ import {
   signIn,
 } from "../lib/auth";
 import { asset } from "../lib/basePath";
+import { BACKEND_ENABLED } from "../lib/backend";
 import { useSession } from "../lib/useSession";
 
 type Step = "signIn" | "newPassword" | "forgot" | "reset";
@@ -168,6 +170,15 @@ export default function LoginClient() {
           <h1 className="text-xl font-semibold text-[#0F2D52]">{copy.title}</h1>
           <p className="mt-1 text-sm text-slate-500">{copy.subtitle}</p>
 
+          {!BACKEND_ENABLED && (
+            <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+              Sign-in is unavailable: the AWS user pool behind it is offline. The{" "}
+              <Link href="/calculator" className="font-medium underline">
+                GPA calculator
+              </Link>{" "}
+              works without an account.
+            </div>
+          )}
           {!isAuthConfigured && (
             <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
               Sign-in isn&apos;t set up yet: the Cognito app client ID is missing from the site&apos;s
@@ -185,7 +196,11 @@ export default function LoginClient() {
             </div>
           )}
 
-          <div className="mt-5 space-y-4">
+          <div
+            className={`mt-5 space-y-4 ${
+              BACKEND_ENABLED ? "" : "pointer-events-none select-none opacity-50 blur-[1.5px]"
+            }`}
+          >
             {(step === "signIn" || step === "forgot") && (
               <Field
                 label="Email"
@@ -249,7 +264,7 @@ export default function LoginClient() {
 
           <button
             type="submit"
-            disabled={busy || !isAuthConfigured}
+            disabled={busy || !isAuthConfigured || !BACKEND_ENABLED}
             className="mt-6 w-full rounded-md bg-[#0F2D52] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1B3F6D] focus:outline-none focus:ring-2 focus:ring-[#F1B82D] disabled:opacity-50"
           >
             {busy ? "Please wait…" : copy.submit}

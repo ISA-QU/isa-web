@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { listGradeScales, type SavedGradeScale } from "../lib/api";
+import { BACKEND_ENABLED } from "../lib/backend";
+import { OfflineBlur } from "./Offline";
 
 interface Props {
   /** Schools on the left, so a previewed scale can be sent to one of them. */
@@ -41,6 +43,9 @@ export function ScaleLibrary({ schools, onUse, open, onToggle }: Props) {
   const [applied, setApplied] = useState<string | null>(null);
 
   useEffect(() => {
+    // The library lives in DynamoDB, so there is nothing to fetch while the
+    // backend is offline. The panel says so instead of showing an error.
+    if (!BACKEND_ENABLED) return;
     let cancelled = false;
     // The whole library is small, so it is fetched once and filtered here:
     // every scale's grades are then visible without another round trip.
@@ -112,13 +117,21 @@ export function ScaleLibrary({ schools, onUse, open, onToggle }: Props) {
         <header className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
           <h2 className="text-base font-semibold text-[#0F2D52]">Grade scales</h2>
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setReloadKey((k) => k + 1)}
-              className="rounded-md px-2 py-1 text-xs font-medium text-[#0F2D52] hover:bg-[#0F2D52]/10"
-            >
-              Refresh
-            </button>
+            {BACKEND_ENABLED ? (
+              <button
+                type="button"
+                onClick={() => setReloadKey((k) => k + 1)}
+                className="rounded-md px-2 py-1 text-xs font-medium text-[#0F2D52] hover:bg-[#0F2D52]/10"
+              >
+                Refresh
+              </button>
+            ) : (
+              <OfflineBlur>
+                <span className="rounded-md px-2 py-1 text-xs font-medium text-[#0F2D52]">
+                  Refresh
+                </span>
+              </OfflineBlur>
+            )}
             <button
               type="button"
               onClick={onToggle}
@@ -137,7 +150,12 @@ export function ScaleLibrary({ schools, onUse, open, onToggle }: Props) {
           </div>
         </header>
 
-        <div className="space-y-2 border-b border-slate-200 px-4 py-3">
+        <div
+          className={`space-y-2 border-b border-slate-200 px-4 py-3 ${
+            BACKEND_ENABLED ? "" : "pointer-events-none select-none opacity-50 blur-[1.5px]"
+          }`}
+          aria-hidden={!BACKEND_ENABLED}
+        >
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -161,11 +179,23 @@ export function ScaleLibrary({ schools, onUse, open, onToggle }: Props) {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {error && <div className="px-4 py-3 text-sm text-rose-600">{error}</div>}
-          {!error && items === null && (
+          {!BACKEND_ENABLED && (
+            <div className="px-4 py-3 text-sm text-slate-600">
+              <p className="font-medium text-[#0F2D52]">Offline</p>
+              <p className="mt-1 leading-relaxed">
+                The saved scales are stored in AWS, which is unavailable. Build a scale in the
+                school card on the left: it stays with this transcript and is included when you
+                save it to your computer.
+              </p>
+            </div>
+          )}
+          {BACKEND_ENABLED && error && (
+            <div className="px-4 py-3 text-sm text-rose-600">{error}</div>
+          )}
+          {BACKEND_ENABLED && !error && items === null && (
             <div className="px-4 py-3 text-sm text-slate-500">Loading scales…</div>
           )}
-          {!error && items !== null && filtered.length === 0 && (
+          {BACKEND_ENABLED && !error && items !== null && filtered.length === 0 && (
             <div className="px-4 py-3 text-sm text-slate-500">
               No saved scales match. Build one on the left and press Save scale.
             </div>

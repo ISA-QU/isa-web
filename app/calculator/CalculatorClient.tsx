@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -20,6 +20,9 @@ import {
   type SavedGradeScale,
 } from "../lib/api";
 import { AccountMenu } from "../components/AccountMenu";
+import { OfflineBlur } from "../components/Offline";
+import { BACKEND_ENABLED } from "../lib/backend";
+import { downloadTranscriptFile, readTranscriptFile } from "../lib/transcriptFile";
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -50,6 +53,27 @@ const makeInitialSchool = (): School => ({
   courses: makeInitialCourses(),
 });
 
+const saveButtonCls =
+  "rounded-md border border-[#0F2D52] bg-white px-4 py-2 text-sm font-semibold text-[#0F2D52] transition hover:bg-[#0F2D52] hover:text-white disabled:opacity-50";
+
+const headerButtonCls =
+  "inline-flex items-center gap-1.5 rounded-md border border-white/30 bg-white/10 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-white/20";
+
+const backIcon = (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 20 20"
+    fill="currentColor"
+    className="h-3.5 w-3.5"
+  >
+    <path
+      fillRule="evenodd"
+      d="M12.79 5.23a.75.75 0 010 1.06L9.06 10l3.73 3.71a.75.75 0 11-1.06 1.06l-4.25-4.24a.75.75 0 010-1.06l4.25-4.24a.75.75 0 011.06 0z"
+      clipRule="evenodd"
+    />
+  </svg>
+);
+
 const initialStudent: StudentInfo = {
   name: "",
   quId: "",
@@ -68,10 +92,14 @@ export default function CalculatorClient() {
   // beats a flag set inside the effect, which costs an extra render pass.
   const [scalesOpen, setScalesOpen] = useState(true);
   const [loadedId, setLoadedId] = useState<string | null>(null);
-  const hydrating = studentIdParam !== "" && loadedId !== studentIdParam;
+  const fileInput = useRef<HTMLInputElement>(null);
+  const hydrating =
+    BACKEND_ENABLED && studentIdParam !== "" && loadedId !== studentIdParam;
 
   useEffect(() => {
-    if (!studentIdParam) return;
+    // Nothing to load from while the backend is offline; the page starts blank
+    // and transcripts come in from a downloaded file instead.
+    if (!BACKEND_ENABLED || !studentIdParam) return;
     let cancelled = false;
     getTranscript(studentIdParam)
       .then((res) => {
@@ -184,6 +212,26 @@ export default function CalculatorClient() {
     });
   };
 
+  const handleSaveToComputer = () => {
+    const name = downloadTranscriptFile(student, schools);
+    setSaveMsg(`Downloaded ${name}. Open it here later to carry on.`);
+  };
+
+  const handleOpenFromComputer = async (file: File) => {
+    try {
+      const loaded = await readTranscriptFile(file);
+      setStudent(loaded.student);
+      setSchools(
+        loaded.schools.length > 0 ? loaded.schools : [makeInitialSchool()],
+      );
+      // The file is the source now, so drop any ?id= left from a stored record.
+      window.history.replaceState(null, "", window.location.pathname);
+      setSaveMsg(`Opened ${file.name}.`);
+    } catch (e) {
+      setSaveMsg(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const handleSaveTranscript = async () => {
     const studentId = student.quId.trim();
     if (!studentId) {
@@ -285,25 +333,25 @@ export default function CalculatorClient() {
               Foreign-to-US GPA calculator for Quinnipiac University.
             </p>
             <div className="mt-3 flex items-center gap-2">
-              <Link
-                href="/transcript"
-                aria-label="Back to transcripts"
-                className="inline-flex items-center gap-1.5 rounded-md border border-white/30 bg-white/10 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-white/20"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  className="h-3.5 w-3.5"
+              {BACKEND_ENABLED ? (
+                <Link
+                  href="/transcript"
+                  aria-label="Back to transcripts"
+                  className={headerButtonCls}
                 >
-                  <path
-                    fillRule="evenodd"
-                    d="M12.79 5.23a.75.75 0 010 1.06L9.06 10l3.73 3.71a.75.75 0 11-1.06 1.06l-4.25-4.24a.75.75 0 010-1.06l4.25-4.24a.75.75 0 011.06 0z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-                Transcripts
-              </Link>
+                  {backIcon}
+                  Transcripts
+                </Link>
+              ) : (
+                // Stored transcripts live in DynamoDB, so the list has nothing
+                // to show: left in place, blurred, rather than disappearing.
+                <OfflineBlur>
+                  <span className={headerButtonCls}>
+                    {backIcon}
+                    Transcripts
+                  </span>
+                </OfflineBlur>
+              )}
               <button
                 type="button"
                 onClick={handleClear}
@@ -340,6 +388,15 @@ export default function CalculatorClient() {
       </header>
 
       <main className="mx-auto max-w-[1700px] px-6 py-8">
+        {!BACKEND_ENABLED && (
+          <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <span className="font-semibold">Working offline.</span> The calculator runs
+            entirely in this browser and needs no sign-in. Saved transcripts and the grade-scale
+            library are unavailable while the backend is down, so they are blurred — use{" "}
+            <span className="font-medium">Save to computer</span> to keep a transcript and{" "}
+            <span className="font-medium">Open from computer</span> to bring it back.
+          </div>
+        )}
         <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
           {/* Left: the transcript being worked on. */}
           <div className="min-w-0 flex-1 space-y-6">
@@ -429,19 +486,51 @@ export default function CalculatorClient() {
                   </div>
                 </div>
                 <div className="flex flex-col items-end gap-2">
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap justify-end gap-2">
+                    {BACKEND_ENABLED ? (
+                      <button
+                        onClick={handleSaveTranscript}
+                        disabled={saving || hydrating}
+                        className={saveButtonCls}
+                      >
+                        {(() => {
+                          const isUpdate =
+                            !!studentIdParam &&
+                            student.quId.trim() === studentIdParam;
+                          if (saving) return isUpdate ? "Updating…" : "Saving…";
+                          return isUpdate ? "Update transcript" : "Save transcript";
+                        })()}
+                      </button>
+                    ) : (
+                      <OfflineBlur>
+                        <span className={saveButtonCls}>Save transcript</span>
+                      </OfflineBlur>
+                    )}
                     <button
-                      onClick={handleSaveTranscript}
-                      disabled={saving || hydrating}
-                      className="rounded-md border border-[#0F2D52] bg-white px-4 py-2 text-sm font-semibold text-[#0F2D52] transition hover:bg-[#0F2D52] hover:text-white disabled:opacity-50"
+                      onClick={() => fileInput.current?.click()}
+                      className="rounded-md border border-[#0F2D52] bg-white px-4 py-2 text-sm font-semibold text-[#0F2D52] transition hover:bg-[#0F2D52] hover:text-white"
+                      title="Open a transcript saved to this computer"
                     >
-                      {(() => {
-                        const isUpdate =
-                          !!studentIdParam &&
-                          student.quId.trim() === studentIdParam;
-                        if (saving) return isUpdate ? "Updating…" : "Saving…";
-                        return isUpdate ? "Update transcript" : "Save transcript";
-                      })()}
+                      Open from computer
+                    </button>
+                    <input
+                      ref={fileInput}
+                      type="file"
+                      accept="application/json,.json"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        // Reset first, so picking the same file twice reopens it.
+                        e.target.value = "";
+                        if (file) void handleOpenFromComputer(file);
+                      }}
+                    />
+                    <button
+                      onClick={handleSaveToComputer}
+                      className="rounded-md border border-[#0F2D52] bg-white px-4 py-2 text-sm font-semibold text-[#0F2D52] transition hover:bg-[#0F2D52] hover:text-white"
+                      title="Download this transcript as a file you can open here again"
+                    >
+                      Save to computer
                     </button>
                     <button
                       onClick={handleDownload}

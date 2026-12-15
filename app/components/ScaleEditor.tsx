@@ -6,6 +6,8 @@ import { sanitizeByKind } from "../lib/input";
 import defaultLetterScale from "../lib/defaultLetterScale.json";
 import altLetterScale from "../lib/altLetterScale.json";
 import { deleteGradeScale, findGradeScale, saveGradeScale } from "../lib/api";
+import { BACKEND_ENABLED } from "../lib/backend";
+import { OfflineBlur } from "./Offline";
 
 interface GpaEntry {
   id: string;
@@ -39,6 +41,12 @@ async function newInstituteId(): Promise<string> {
   }
   return `gs-${Date.now().toString(16)}${Math.floor(Math.random() * 1e6).toString(16)}`;
 }
+
+const deleteScaleCls =
+  "rounded-md border border-rose-300 px-3 py-1.5 text-sm font-medium text-rose-600 transition hover:bg-rose-50 disabled:opacity-50";
+
+const saveScaleCls =
+  "rounded-md border border-[#F1B82D] bg-[#F1B82D]/10 px-3 py-1.5 text-sm font-medium text-[#0F2D52] transition hover:bg-[#F1B82D]/30";
 
 type Preset = "standard" | "alternate" | "custom";
 
@@ -348,15 +356,20 @@ export function ScaleEditor({
               {deleteMsg}
             </span>
           )}
-          {instituteId && (
+          {instituteId && BACKEND_ENABLED && (
             <button
               onClick={handleDeleteScale}
               disabled={deleting}
-              className="rounded-md border border-rose-300 px-3 py-1.5 text-sm font-medium text-rose-600 transition hover:bg-rose-50 disabled:opacity-50"
+              className={deleteScaleCls}
               title={`Delete saved scale ${instituteId}`}
             >
               {deleting ? "Deleting…" : "Delete saved scale"}
             </button>
+          )}
+          {instituteId && !BACKEND_ENABLED && (
+            <OfflineBlur>
+              <span className={deleteScaleCls}>Delete saved scale</span>
+            </OfflineBlur>
           )}
           <button
             onClick={handleClearScale}
@@ -365,12 +378,19 @@ export function ScaleEditor({
           >
             Clear scale
           </button>
-          <button
-            onClick={openSave}
-            className="rounded-md border border-[#F1B82D] bg-[#F1B82D]/10 px-3 py-1.5 text-sm font-medium text-[#0F2D52] transition hover:bg-[#F1B82D]/30"
-          >
-            {instituteId ? "Update scale" : "Save scale"}
-          </button>
+          {BACKEND_ENABLED ? (
+            <button onClick={openSave} className={saveScaleCls}>
+              {instituteId ? "Update scale" : "Save scale"}
+            </button>
+          ) : (
+            // The scale library is in DynamoDB; the scale still applies to this
+            // school and travels with the transcript file.
+            <OfflineBlur>
+              <span className={saveScaleCls}>
+                {instituteId ? "Update scale" : "Save scale"}
+              </span>
+            </OfflineBlur>
+          )}
           <button
             onClick={addRow}
             className="rounded-md border border-[#0F2D52] px-3 py-1.5 text-sm font-medium text-[#0F2D52] transition hover:bg-[#0F2D52] hover:text-white"
